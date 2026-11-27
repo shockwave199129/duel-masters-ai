@@ -56,6 +56,7 @@ def load_compact(
     balance_players: bool,
     seed: int,
     normalize,
+    policy_source: str = "policy_target",
 ) -> CompactData:
     """
     Read self-play rows and put them on ``device``. ``normalize`` checks one row
@@ -79,14 +80,7 @@ def load_compact(
             states.extend(state)
             for features in legal:
                 actions.extend(features)
-            target = row.get("policy_target")
-            if target is None:
-                target = [1.0 if i == picked else 0.0 for i in range(len(legal))]
-            elif not isinstance(target, list):
-                target = [float(target)] * len(legal)
-            if len(target) != len(legal):
-                raise ValueError(f"Expected target vector of length {len(legal)}")
-            policy.extend(float(item) for item in target)
+            policy.extend(policy_row(row, len(legal), picked, policy_source))
             counts.append(len(legal))
             chosen.append(picked)
             blended.append(float(row.get("blended_target", row.get("heuristic_target", 0.0))))
@@ -113,6 +107,29 @@ def load_compact(
         policy=floats(policy), blended=floats(blended), heuristic=floats(heuristic),
         value=floats(value),
     )
+
+
+def policy_row(row: dict, count: int, chosen: int, source: str = "policy_target") -> list[float]:
+    """
+    What one decision's moves are trained towards. "search_visits" is the share of
+    search visits each move got; otherwise the stored target, or the move played.
+    """
+    if source == "search_visits":
+        visits = row.get("search_visits")
+        if not isinstance(visits, list) or len(visits) != count or sum(visits) <= 0:
+            raise ValueError(
+                "This training mode needs search_visits in every row; "
+                "make the data with run_search_self_play.py")
+        total = float(sum(visits))
+        return [float(v) / total for v in visits]
+    target = row.get("policy_target")
+    if target is None:
+        return [1.0 if i == chosen else 0.0 for i in range(count)]
+    if not isinstance(target, list):
+        return [float(target)] * count
+    if len(target) != count:
+        raise ValueError(f"Expected target vector of length {count}")
+    return [float(item) for item in target]
 
 
 def _balanced_lines(path: str | Path, seed: int) -> set[int] | None:

@@ -34,7 +34,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--num-blocks", type=int, default=DEFAULT_NUM_BLOCKS)
     parser.add_argument("--dropout", type=float, default=DEFAULT_DROPOUT)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--policy-loss-mode", choices=["pairwise", "mse"], default="pairwise")
+    parser.add_argument("--policy-loss-mode", choices=["pairwise", "mse", "visits"], default="pairwise")
     parser.add_argument(
         "--value-target-field",
         choices=["value_target", "heuristic_target", "blended_target"],
@@ -55,6 +55,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "--warmup-steps", type=int, default=0,
         help="Raise the learning rate evenly over this many steps (for large batches)",
     )
+    parser.add_argument(
+        "--init-checkpoint", type=Path, default=None,
+        help="Start from this model's weights instead of new ones")
+    parser.add_argument(
+        "--val-input", type=Path, default=None,
+        help="visits mode: games not used for training, scored before and after each epoch")
     return parser
 
 
@@ -83,6 +89,8 @@ def main() -> None:
         balance_players=not args.no_balance_players,
         data_on_gpu=args.data_on_gpu,
         warmup_steps=args.warmup_steps,
+        init_checkpoint=args.init_checkpoint,
+        val_input=args.val_input,
     )
     logger.info(
         "Training done: rows=%s epochs=%s final_loss=%.6f policy=%.6f value=%.6f entropy=%.6f output=%s",
