@@ -31,7 +31,7 @@ MAX_FORCED_MOVES = 500
 @dataclass
 class SearchConfig:
     simulations: int = 512
-    c_puct: float = 1.5
+    c_puct: float = 0.75            # tuned with gen 1 (20-game runs)
     # Only the best-scored moves are tried at first, and more as a position is
     # visited. This matters when paying mana gives hundreds of combinations.
     widen_start: int = 4

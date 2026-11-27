@@ -16,13 +16,20 @@ from core.state import GameState
 from search.ensemble import ensemble_search
 from search.mcts import MCTS, SearchConfig, SearchResult
 
+# For a model file that does not say otherwise. Gen 1's actor was trained to rank
+# moves, so its scores are close together and are sharpened before they guide the
+# search. A model trained on search visits records its own value (1.0).
+PRIOR_TEMPERATURE = 0.05
+
 
 class ModelEvaluator:
     """Move priors from the actor and the position value from the critic."""
 
-    def __init__(self, bot: NeuralBot, prior_temperature: float = 1.0):
+    def __init__(self, bot: NeuralBot, prior_temperature: float | None = None):
         if not isinstance(bot.model, ActionCriticNet):
             raise ValueError("Search needs an actor-critic model to score positions")
+        if prior_temperature is None:
+            prior_temperature = getattr(bot.model, "prior_temperature", None) or PRIOR_TEMPERATURE
         if prior_temperature <= 0:
             raise ValueError("prior_temperature must be positive")
         self.bot = bot
@@ -53,7 +60,7 @@ class MCTSBot:
         model_path=None,
         trees: int = 8,
         config: SearchConfig | None = None,
-        prior_temperature: float = 1.0,
+        prior_temperature: float | None = None,   # None: the model's own
         rule_service=None,
         device=None,
         seed: int = 0,

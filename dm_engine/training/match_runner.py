@@ -37,8 +37,8 @@ class MatchConfig:
     device: str = "cpu"
     trees: int = 8
     simulations: int = 512          # per decision, shared by the trees
-    c_puct: float = 1.5
-    prior_temperature: float = 1.0
+    c_puct: float = 0.75
+    prior_temperature: float | None = None     # None: each model's own
 
 
 def parse_bot(spec: str) -> tuple[str, str | None]:

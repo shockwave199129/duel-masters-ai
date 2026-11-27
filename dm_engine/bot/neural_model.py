@@ -252,6 +252,9 @@ def save_model(model: nn.Module, path: str | Path) -> None:
                 "encoder_version": encoder_version,
             }
         )
+        # Search: how to turn this model's move scores into probabilities
+        if getattr(model, "prior_temperature", None) is not None:
+            metadata["prior_temperature"] = float(model.prior_temperature)
         if isinstance(model, ActionCriticNet):
             metadata["model"] = "ActionCriticNetV1"
             metadata["has_value_head"] = True
@@ -318,6 +321,8 @@ def load_model(
     else:
         model = LegacyActionScoreNet(hidden_size=128)
         model.load_state_dict(checkpoint)
+    if isinstance(checkpoint, dict) and "prior_temperature" in checkpoint:
+        model.prior_temperature = float(checkpoint["prior_temperature"])
     model.to(resolved_device)
     model.eval()
     return model

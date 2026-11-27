@@ -45,9 +45,10 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--trees", type=int, default=8, help="mcts: sampled worlds per decision")
     parser.add_argument("--simulations", type=int, default=512,
                         help="mcts: simulations per decision, shared by the trees")
-    parser.add_argument("--c-puct", type=float, default=1.5, help="mcts: exploration strength")
-    parser.add_argument("--prior-temp", type=float, default=1.0,
-                        help="mcts: higher spreads the search over more moves")
+    parser.add_argument("--c-puct", type=float, default=0.75, help="mcts: exploration strength")
+    parser.add_argument("--prior-temp", type=float, default=None,
+                        help="mcts: higher spreads the search over more moves "
+                             "(default: what each model file says, or 0.05)")
     parser.add_argument("--output", type=Path, default=None, help="Write results as JSON")
     return parser
 
