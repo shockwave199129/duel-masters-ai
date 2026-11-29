@@ -14,6 +14,7 @@ from core.card_scripts import ETERNAL_OMEGA, LEAVE_REPLACEMENTS, LOSS_REPLACEMEN
 from core.continuous_rules import has_abilities, has_race
 from core.enums import CardType, GameResult
 from core.state import GameState
+from core.zones import PowerModifier
 
 LEAVING_FLAG = "leaving"        # its controller is choosing how it leaves
 REPLACING_FLAG = "replacing"    # the chosen replacement is being carried out
@@ -46,9 +47,18 @@ def leave_options(
         found.append(Option(f"omega:{creature.uid}", "omega", creature.uid, True))
 
     destroyed = to_zone == "graveyard" and reason in DESTRUCTION_REASONS
+    rule = LEAVE_REPLACEMENTS.get(creature.definition.slug)
+    if (working and destroyed and rule and rule["kind"] == "opponent_draws"
+            and state.active_player != player
+            # If the extra power still left it at 0 or less, this time it goes
+            and not (creature.temp_flags.get("saved_turn") == state.turn_number
+                     and creature.compute_power(state) <= 0)):
+        found.append(Option(f"opponent_draws:{creature.uid}", "opponent_draws",
+                            creature.uid, True))
     for source in p_state.battle_zone:
         rule = LEAVE_REPLACEMENTS.get(source.definition.slug)
-        if rule is None or not has_abilities(source) or source.temp_flags.get(LEAVING_FLAG):
+        if (rule is None or rule["kind"] == "opponent_draws" or not has_abilities(source)
+                or source.temp_flags.get(LEAVING_FLAG)):
             continue
         if _applies(state, player, rule, source, creature, destroyed):
             found.append(Option(f"{rule['kind']}:{source.uid}", rule["kind"], source.uid))
@@ -150,6 +160,14 @@ def apply_simple(state: GameState, player: int, creature, option: Option, event:
     """Replacements that need no further choice."""
     from engine import zone_mover
 
+    if option.kind == "opponent_draws":
+        rule = LEAVE_REPLACEMENTS[creature.definition.slug]
+        creature.temp_flags["saved_turn"] = state.turn_number
+        creature.power_modifiers.append(PowerModifier(
+            amount=rule["power"], source_uid=creature.uid, duration="until_end_of_turn"))
+        for _ in range(rule["count"]):
+            zone_mover.draw_card(state, 1 - player)
+        return
     if option.kind == "ex_life":
         zone_mover.spend_ex_life(state, player, creature)
     elif option.kind == "gneo":

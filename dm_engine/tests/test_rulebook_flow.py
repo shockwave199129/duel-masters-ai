@@ -266,7 +266,9 @@ inner = state.effect_stack.shield_break_window
 check("101.4g: the new batch is declared first and the old one waits",
       inner is not outer and inner.parent is outer and inner.phase == "declare"
       and len(outer.standby_shields) == 1 and len(inner.standby_shields) == 1)
-done = step(step(state))
+# One step: the new batch has nothing declared, so it closes at once. ("x" is a
+# stand-in that is not in the hand, so another pass would give up on it.)
+done = step(state)
 check("101.4g: then the earlier batch resumes",
       done.effect_stack.shield_break_window is not None
       and done.effect_stack.shield_break_window.parent is None

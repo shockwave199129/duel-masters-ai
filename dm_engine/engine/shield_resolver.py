@@ -4,7 +4,7 @@ engine/shield_resolver.py — shield breaking and direct attack handling.
 
 from __future__ import annotations
 
-from core.card_scripts import BREAKS_TO_GRAVEYARD
+from core.card_scripts import BREAKS_TO_GRAVEYARD, BREAKS_TO_MILL
 from core.continuous_rules import has_abilities
 from core.enums import Phase
 from core.zones import GraveyardCard
@@ -62,6 +62,17 @@ def resolve_shield_break_choice(state: GameState, first_shield_index: int, actio
     # When every shield will break there is nothing more to choose
     indices = list(ctx.chosen_shields)
     indices += [i for i in range(d_state.shield_count) if i not in indices][:break_count - len(indices)]
+
+    mill = BREAKS_TO_MILL.get(attacker.definition.slug)
+    if mill and has_abilities(attacker):
+        # The shields stay; for each one, cards leave the top of the deck
+        for _ in range(min(mill * len(indices), len(d_state.deck))):
+            definition = d_state.deck.pop(0)
+            d_state.note_deck()
+            d_state.graveyard.insert(0, GraveyardCard(
+                definition=definition, died_from="effect", died_on_turn=s.turn_number))
+        s.turn_info.phase = Phase.END_OF_ATTACK
+        return check_state_based_actions(s)
 
     # "Your opponent puts that shield into their graveyard instead"
     if attacker.definition.slug in BREAKS_TO_GRAVEYARD and has_abilities(attacker):

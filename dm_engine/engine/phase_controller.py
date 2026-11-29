@@ -5,7 +5,8 @@ engine/phase_controller.py — deterministic turn and phase advancement.
 from __future__ import annotations
 
 from core.actions import Action
-from core.card_scripts import HYPER_MODE
+from core.card_scripts import HYPER_MODE, TURN_START_KEY, UNTAPS_AFTER_FIRST_ATTACK
+from core.continuous_rules import has_abilities, queue_ability
 from core.enums import Phase, TriggerEvent
 from core.state import GameState
 from engine.zone_mover import draw_card
@@ -44,6 +45,7 @@ def advance_phase(state: GameState, action: Action | None = None) -> GameState:
     elif phase in (Phase.BATTLE, Phase.DIRECT_ATTACK):
         s.turn_info.phase = Phase.END_OF_ATTACK
     elif phase == Phase.END_OF_ATTACK:
+        _untap_after_first_attack(s)
         # "While attacking" bonuses last no longer than the attack (rule 510.2)
         for each in s.players:
             for creature in each.battle_zone:
@@ -64,6 +66,31 @@ def advance_phase(state: GameState, action: Action | None = None) -> GameState:
             creature.reapply_static_effects(s)
 
     return s
+
+
+def _untap_after_first_attack(state: GameState) -> None:
+    """After its first attack each turn: untap it, and destroy its top card."""
+    from core.zones import GraveyardCard
+
+    ctx = state.attack_context
+    found = state.find_creature_anywhere(ctx.attacker_uid) if ctx else None
+    if found is None:
+        return
+    player, creature = found
+    if (creature.definition.slug not in UNTAPS_AFTER_FIRST_ATTACK or not has_abilities(creature)
+            or creature.temp_flags.get("untapped_after_attack_turn") == state.turn_number):
+        return
+    creature.temp_flags["untapped_after_attack_turn"] = state.turn_number
+    creature.untap()
+    if not creature.evolution_stack:
+        return
+    under = creature.evolution_stack.pop()
+    creature.remove_static_effects(state)
+    state.players[creature.owner].graveyard.insert(0, GraveyardCard(
+        definition=creature.definition, died_from="destroyed",
+        died_on_turn=state.turn_number))
+    creature.definition = under.definition
+    creature.apply_static_effects(state)
 
 
 def _pay_mana_debts(state: GameState, player: int) -> None:
@@ -92,6 +119,7 @@ def _start_turn(state: GameState) -> None:
         each.spells_cast_this_turn = 0
         each.creatures_put_this_turn = 0
         each.played_free_this_turn = False
+        each.free_creature_this_turn = False
         for creature in each.battle_zone:
             for flag in ("locked_until_turn_of", "blocker_until_turn_of"):
                 if creature.temp_flags.get(flag) == player:
@@ -108,6 +136,11 @@ def _start_turn(state: GameState) -> None:
     for creature in p_state.battle_zone:
         if creature.entered_turn < state.turn_number:
             creature.clear_summoning_sickness()
+
+    for creature in p_state.battle_zone:
+        if has_abilities(creature):
+            queue_ability(state, creature.definition, TURN_START_KEY, source_uid=creature.uid,
+                          controller=player, data={})
 
     # Fire START_OF_TURN triggers
     from engine.trigger_registry import fire_trigger

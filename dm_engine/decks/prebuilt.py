@@ -280,6 +280,8 @@ def _apply_extra_zones(state: GameState, player: int, spec: PrebuiltDeckSpec) ->
         for defn in spec.hyperspatial
     ]
     p_state.ultra_gr_zone = list(spec.ultra_gr)
+    if p_state.ultra_gr_zone:  # face down, in a random order
+        state.seeded_chance("gr-setup", player).shuffle(p_state.ultra_gr_zone)
     p_state.battle_zone.extend(
         Creature(
             definition=defn,

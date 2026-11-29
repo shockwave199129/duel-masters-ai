@@ -203,7 +203,7 @@ def _find_card_by_uid(state, uid: str):
     for player_idx in (0, 1):
         p_state = state.players[player_idx]
         for zone in (p_state.battle_zone, p_state.mana_zone, p_state.shield_zone,
-                     p_state.hand, p_state.graveyard, p_state.ultra_gr_zone,
+                     p_state.hand, p_state.graveyard,  # the GR zone holds no uids
                      p_state.hyperspatial_zone):
             for card in zone:
                 if card.uid == uid:

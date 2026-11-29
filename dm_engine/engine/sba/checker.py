@@ -24,8 +24,10 @@ import logging
 from typing import TYPE_CHECKING
 
 from core.card_scripts import SUPER_SOUL
-from core.continuous_rules import has_abilities, queue_ability, sync_ignored_abilities
+from core.continuous_rules import has_abilities, queue_ability, sources_of, sync_ignored_abilities
 from core.enums import GameResult, CardType, CardSubtype
+from core.psychic_faces import front_face
+from core.zones import HyperspatialCard
 from core.zones import Creature, HandCard
 from engine.sba.missing_sbas import (
     _sba_aura_fortress_standalone,
@@ -90,6 +92,9 @@ def _check_once(state: GameState) -> bool:
     # Abilities come back once the card that named them has left
     sync_ignored_abilities(state)
     watch_graveyards(state)
+    fired |= return_gr_cards(state)
+    fired |= return_psychic_cards(state)
+    watch_shields(state)
 
     # Not a rule 703 action: notices an EX Life shield that was broken or removed
     fired |= check_ex_life_shields(state)
@@ -104,7 +109,6 @@ def _check_once(state: GameState) -> bool:
     fired |= _sba_aura_fortress_standalone(state)   # Aura/Fortress standalone
     fired |= check_evolution_reconstruction(state)  # 703.4h
     fired |= check_smax_uniqueness(state)           # 703.4i S-MAX
-    fired |= check_seal_removal(state)              # 703.4j
     fired |= _sba_g_castle_shield(state)            # 703.4k / 822
     fired |= _sba_d2_field(state)                   # 703.4l — D2 Field uniqueness
     fired |= _sba_weapon_standalone(state)          # 703.4m
@@ -173,6 +177,53 @@ def watch_graveyards(state: GameState) -> None:
                     queue_ability(
                         state, definition, SUPER_SOUL[definition.slug], source_uid=creature.uid,
                         controller=index, data={})
+
+
+def watch_shields(state: GameState) -> None:
+    """Notice shields that have left, however they left."""
+    for index, player in enumerate(state.players):
+        present = frozenset(shield.uid for shield in player.shield_zone)
+        gone = player.shields_seen - present
+        player.shields_seen = present
+        for _ in gone:
+            for watcher in sources_of(state, "opponent_shield_left"):
+                if watcher.controller != index:
+                    queue_ability(
+                        state, watcher.definition, "opponent_shield_left",
+                        source_uid=watcher.uid, controller=watcher.controller, data={})
+
+
+def return_psychic_cards(state: GameState) -> bool:
+    """A Psychic card in any other zone returns to the Hyperspatial Zone (rule 117.1)."""
+    fired = False
+    for player in state.players:
+        for zone in (player.hand, player.mana_zone, player.graveyard, player.shield_zone):
+            for card in [c for c in zone if c.definition.card_subtype == CardSubtype.PSYCHIC]:
+                zone.remove(card)
+                player.hyperspatial_zone.append(HyperspatialCard(
+                    definition=front_face(card.definition), uid=card.uid))
+                fired = True
+        for definition in [d for d in player.deck if d.card_subtype == CardSubtype.PSYCHIC]:
+            player.deck.remove(definition)
+            player.hyperspatial_zone.append(HyperspatialCard(definition=front_face(definition)))
+            fired = True
+    return fired
+
+
+def return_gr_cards(state: GameState) -> bool:
+    """A GR card in any other zone goes to the bottom of the Super GR Zone."""
+    fired = False
+    for player in state.players:
+        for zone in (player.hand, player.mana_zone, player.graveyard, player.shield_zone):
+            for card in [c for c in zone if c.definition.card_subtype == CardSubtype.GACHARANGE]:
+                zone.remove(card)
+                player.ultra_gr_zone.append(card.definition)
+                fired = True
+        for definition in [d for d in player.deck if d.card_subtype == CardSubtype.GACHARANGE]:
+            player.deck.remove(definition)
+            player.ultra_gr_zone.append(definition)
+            fired = True
+    return fired
 
 
 def check_ex_life_shields(state: GameState) -> bool:

@@ -1,7 +1,7 @@
 """engine/evolution_rules.py — Evolution base validation (rule 801)."""
 from __future__ import annotations
 
-from core.card_scripts import EVOLUTION_BASE_RACE
+from core.card_scripts import EVOLUTION_BASE_CIVILIZATIONS, EVOLUTION_BASE_RACE
 from core.cards import CardDefinition
 from core.continuous_rules import has_race
 from core.enums import CardSubtype, CardType
@@ -21,6 +21,9 @@ def is_valid_evolution_base(evolution_def: CardDefinition, base: Creature) -> bo
         return False
     if base.definition.card_type != CardType.CREATURE:
         return False
+    civilizations = EVOLUTION_BASE_CIVILIZATIONS.get(evolution_def.slug)
+    if civilizations is not None:
+        return bool(civilizations & base.definition.civilizations)
     race = EVOLUTION_BASE_RACE.get(evolution_def.slug)
     if race is not None:
         return has_race(base.definition, race)

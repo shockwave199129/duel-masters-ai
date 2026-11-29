@@ -23,8 +23,11 @@ def move_ultra_gr_to_battle(
     """
     p_state = state.players[player]
 
-    # Remove from Ultra GR zone
-    p_state.ultra_gr_zone = [c for c in p_state.ultra_gr_zone if c.id != card_def.id]
+    # Remove one copy from the Ultra GR zone; there may be two
+    for index, held in enumerate(p_state.ultra_gr_zone):
+        if held.id == card_def.id:
+            del p_state.ultra_gr_zone[index]
+            break
 
     # Create the creature
     creature = Creature(

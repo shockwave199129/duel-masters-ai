@@ -103,6 +103,53 @@ _ZADAN_PLAY = (("play_from_graveyard", {
     "super_as_if_no_shields": True,
 }),)
 
+def _mana_drive(count, civilization, *steps):
+    """"Mana Drive N": only with N mana cards, one or more of that civilization."""
+    return ("mana_drive", {"count": count, "civilization": civilization, "then": list(steps)})
+
+
+def _may(prompt, *steps):
+    return ("may", {"prompt": prompt, "then": list(steps)})
+
+
+def _look_and_discard(max_cost=None):
+    """Look at the opponent's hand and choose a card for them to discard."""
+    return ("look_and_discard", {"max_cost": max_cost})
+
+
+GR_SUMMON = ("gr_summon", {})
+
+PERFECT_WATER_MODES = {
+    "mode:draw": [_draw(1)],
+    "mode:gr_summon": [GR_SUMMON],
+    "mode:bounce": [("bounce_opposing", {})],
+}
+WAVE_GO_MODES = {
+    "mode:bounce_small": [("bounce_opposing_cards", {"max_cost": 5})],
+    "mode:destroy_big": [("destroy", {"max_cost": None, "min_cost": 6, "optional": False})],
+}
+
+def _seal_opposing():
+    return ("seal_opposing", {})
+
+
+def _put_psychic(*limits):
+    """Put a Psychic Creature from your Hyperspatial Zone: (most cost, civilizations or None)."""
+    return ("put_psychic", {"limits": [list(limit) for limit in limits]})
+
+
+_FIRE_DARK = frozenset({Civilization.DARKNESS, Civilization.FIRE})
+_FIRE_NATURE = frozenset({Civilization.FIRE, Civilization.NATURE})
+# Rules text asks the player about a card at the start of their turn
+TURN_START_KEY = "turn_start"
+# Asked of the creature being attacked, as the attack is declared
+ATTACKED_KEY = "attacked"
+
+BASARA_MODES = {
+    "mode:discard_two": [("opponent_discards", {"count": 2})],
+    "mode:seal": [_seal_opposing()],
+}
+
 SCRIPTS: dict[str, tuple[Ability, ...]] = {
     # Not cards: effects the rules themselves create
     "_rules": (
@@ -116,6 +163,197 @@ SCRIPTS: dict[str, tuple[Ability, ...]] = {
                 "G-Strike: choose an opposing creature. It can't attack this turn."),
         Ability("decide_leave", QUEUED, (("decide_leave", {}),),
                 "Choose how this creature leaves."),
+        Ability("invade", QUEUED, (("invade", {}),),
+                "Invasion: you may put this card onto your attacking creature."),
+        Ability("danger_dash", QUEUED, (("danger_dash", {}),),
+                "Dedede Danger Dash: you may pay to play this card from your hand."),
+        Ability("remove_seal", QUEUED, (("remove_seal", {}),),
+                "A Command entered: put one seal into your graveyard."),
+    ),
+    # ── Deck 6 ──
+    "Blackzone,_Forbidden_Lightning_Sonic": (
+        Ability("put", PUT, (("seal_lowest_power", {}),),
+                "Your opponent puts a seal on all their creatures with the lowest power."),
+    ),
+    "Deadzone,_S-Rank_Zombie": (
+        Ability("put", PUT, (_debuff(-9000),),
+                "An opposing creature gets -9000 power until the end of the turn."),
+    ),
+    "Dorbro,_Final_Forbidden_Gamma_/_Bone_Dance_Charger": (
+        Ability("twin_spell", QUEUED, (_mill(2),),
+                "Bone Dance Charger: put your top 2 cards into your graveyard."),
+        Ability("won_battle", TriggerEvent.ON_WIN_BATTLE, (("destroy_self", {}),),
+                "When this wins a battle, destroy it."),
+    ),
+    "Dorhakaba,_Final_Forbidden_Delta": (),  # see SUMMON_FROM_GRAVEYARD_WITH_FIELD
+    "Evil_Heat,_Screaming_Demon_Dragon": (
+        Ability("put", PUT, (_mill(1), ("return_from_graveyard",
+                                        {"kind": "creature", "optional": False})),
+                "Put your top card into your graveyard, then return a creature from it to hand."),
+    ),
+    "Final_Forbidden_Redtron,_D2V3_/_Forbidden_Hand": (
+        Ability("twin_spell", QUEUED,
+                (("destroy", {"max_cost": None, "max_power": 9999, "optional": False}),
+                 ("if_field", {"then": [_seal_opposing()]})),
+                "Forbidden Hand: destroy an opposing creature with power 9999 or less; with a "
+                "field, seal one."),
+        Ability("put", PUT, (("may_battle", {}),),
+                "You may choose an opposing creature; this and that creature battle."),
+    ),
+    "Hyperspatial_Basara_Hole": (
+        Ability("cast", CAST, (_seal_opposing(), _put_psychic((9, _FIRE_DARK))),
+                "Seal an opposing creature. Put a darkness or fire Psychic Creature costing 9 "
+                "or less."),
+    ),
+    "Redzone_Formula,_Overlordless_Invasion": (),  # see UNTAPS_AFTER_FIRST_ATTACK
+    "Redzone_X,_Forbidden_Lightning_Sonic": (
+        Ability("put", PUT, (_seal_opposing(),), "Seal an opposing creature."),
+    ),
+    "Redzone_Z,_Passionate_Heresy": (
+        Ability("opponent_shield_left", QUEUED, (_may("Draw a card?", _draw(1)),),
+                "Whenever an opposing shield leaves, you may draw a card."),
+    ),
+    "The_Black_V,_Roaring_Sound": (
+        Ability("attack", ATTACK, (("opponent_discards", {"count": 1}),),
+                "When this attacks, your opponent discards a card of their choice."),
+    ),
+    "The_Red,_Lightning_Sonic_/_Hyperspatial_Kill_Hole": (
+        Ability("twin_spell", QUEUED,
+                (("destroy", {"max_cost": None, "max_power": 4000, "blocker": True,
+                              "optional": False}),
+                 _put_psychic((2, None), (4, _FIRE_NATURE))),
+                "Hyperspatial Kill Hole: destroy a small blocker, then put a Psychic Creature."),
+    ),
+    "The_ZERO,_Black_Speed": (
+        Ability(HAND_TURN_END_KEY, QUEUED, (("may_put_this", {}),),
+                "ZERO: at the end of your opponent's turn, if they put a creature for no cost, "
+                "you may put this from your hand."),
+    ),
+    "Redzone_X,_Temporal_Forbidden": (
+        Ability("put", PUT, (("if_on_non_evolution", {
+                    "then": [("discard_own", {"count": 1}), _debuff(-9000)]}),),
+                "Put on a non-evolution creature: discard a card, then give an opposing "
+                "creature -9000."),
+        Ability(TURN_START_KEY, QUEUED, (("meteorburn_awaken", {}),),
+                "Meteorburn Awaken: bury the cards underneath and turn over."),
+    ),
+    "Redzone_Basara,_Final_Awakened": (
+        Ability("attack", ATTACK, (("modes", {"table": "basara", "count": 1, "chosen": []}),),
+                "When this attacks, your opponent discards 2, or you seal one of their "
+                "creatures."),
+    ),
+    "Black_X,_Temporal_Impulse": (
+        Ability(TURN_START_KEY, QUEUED, (("awaken_if_opponent_sealed", {}),),
+                "At the start of your turn, if your opponent has a seal, turn this over."),
+    ),
+    "Dokindam_BLACK,_Awakened_Black_End": (
+        Ability("attack", ATTACK, (("summon_command_if_sealed", {}),),
+                "When this attacks, if your opponent has a seal, summon a darkness or fire "
+                "Command from your graveyard."),
+    ),
+    "STARSCREAM_-ALT_MODE-": (
+        Ability("attack", ATTACK, (("gachinko_flip", {}),),
+                "When this attacks, play Gachinko Judge; if you win, turn it over."),
+    ),
+    "STARSCREAM_-BOT_MODE-": (
+        Ability(ATTACKED_KEY, QUEUED, (("dodge_attack", {}),),
+                "When this is attacked, you may turn it over, untap it and stop the attack."),
+    ),
+    # ── Deck 5 ──
+    "Upheaval": (
+        Ability("cast", CAST, (("swap_mana_and_hand", {}),),
+                "Each player swaps their mana zone with their hand; the new mana is tapped."),
+    ),
+    "Adamski,_S-Rank_Space": (),
+    "Jenny,_the_Dismantling_Puppet": (
+        Ability("put", PUT, (_look_and_discard(),),
+                "Look at your opponent's hand and discard a card from it."),
+    ),
+    "Cyber_K_Wozurek_/_Wozurek's_Inquisition": (
+        Ability("twin_spell", QUEUED, (_look_and_discard(3),),
+                "Wozurek's Inquisition: look at your opponent's hand and discard a card costing "
+                "3 or less."),
+        Ability("put", PUT, (("cast_from_any_graveyard", {"left": 2, "max_cost": 3}),),
+                "Choose up to 2 spells costing 3 or less from either graveyard. Cast them for no "
+                "cost, then put them on the bottom of their owner's deck."),
+    ),
+    "Takonchu,_Space": (),
+    "George_Barbstein_/_Ghost_Touch": (
+        Ability("twin_spell", QUEUED, (("random_discard", {"count": 1}),),
+                "Ghost Touch: your opponent discards a card at random."),
+        Ability("smash_burst", ATTACK, (("smash_burst", {}),),
+                "Smash Burst: when this attacks, you may cast its spell side for no cost."),
+        Ability("opponent_discarded", QUEUED, (_debuff(-3000),),
+                "Whenever your opponent discards a card, one of their creatures gets -3000 power."),
+    ),
+    "Brain_Touch": (
+        Ability("cast", CAST, (("random_discard", {"count": 1}), _draw(1)),
+                "Your opponent discards a card at random. Draw a card."),
+    ),
+    "Team_Tech's_Wave_Go!": (
+        Ability("cast", CAST, (("modes", {"table": "wave_go", "count": 1, "chosen": []}),),
+                "Return opposing cards costing 5 or less, or destroy a creature costing 6 or more."),
+    ),
+    "Exhaust_Two_Four": (
+        Ability("put", PUT,
+                (("cast_from_graveyard", {"max_cost": 4, "to_deck_bottom": True}),),
+                "You may cast a spell costing 4 or less from your graveyard for no cost, then put "
+                "it on the bottom of your deck."),
+        Ability("spell_cast", CAST, (("lock", {}),),
+                "Whenever you cast a spell, an opposing creature can't attack or block until your "
+                "next turn.", watch="own_cast"),
+    ),
+    "Perfect_Water": (
+        Ability("cast", CAST,
+                (("modes", {"table": "perfect_water", "count": 2, "chosen": []}),),
+                "Choose 2, the same one twice if you like: draw a card; Gacharange summon; return "
+                "an opposing creature to its owner's hand."),
+    ),
+    "Way_Wave": (
+        Ability("summoned", SUMMON,
+                (("cast_from_graveyard", {"max_cost": 4, "to_deck_bottom": False}),),
+                "When you summon this, you may cast a spell costing 4 or less from your graveyard."),
+        Ability("first_spell", CAST, (("if_first_spell", {"then": [GR_SUMMON]}),),
+                "Whenever you cast your first spell each turn, Gacharange summon.",
+                watch="own_cast"),
+    ),
+    "Fakepital": (
+        Ability("cast", CAST, (("opponent_discards", {"count": 1}),
+                               ("return_from_graveyard", {"kind": "creature", "optional": False})),
+                "Your opponent discards a card of their choice. Return a creature from your "
+                "graveyard to your hand."),
+    ),
+    "TE-10,_Salvage": (
+        Ability("put", PUT, (_mana_drive(
+                    5, Civilization.WATER,
+                    ("return_from_graveyard", {"kind": "spell", "optional": True})),),
+                "Mana Drive 5 (water): you may return a spell from your graveyard to your hand."),
+    ),
+    "CX-20,_Energy": (
+        Ability("put", PUT, (_mana_drive(
+                    6, Civilization.WATER, _may("Draw 3 cards?", _draw(3))),),
+                "Mana Drive 6 (water): you may draw 3 cards."),
+    ),
+    "Hei-Nishiki,_Cut": (
+        Ability("put", PUT, (_mana_drive(
+                    5, Civilization.DARKNESS,
+                    ("may_destroy_self", {"prompt": "Destroy this to discard from their hand?",
+                                          "then": [_look_and_discard()]})),),
+                "Mana Drive 5 (darkness): you may destroy this. If you do, look at your "
+                "opponent's hand and discard a card from it."),
+    ),
+    "TS-10,_Shell": (),   # Mana Drive blocker: see MANA_DRIVE_KEYWORDS
+    "Poktamatama": (
+        Ability("put", PUT, (_may("Shuffle your opponent's graveyard under their deck?",
+                                  ("graveyard_to_deck_bottom", {})),),
+                "You may shuffle your opponent's graveyard onto the bottom of their deck."),
+    ),
+    "Southern_A": (
+        Ability("put", PUT, (_mana_drive(
+                    4, Civilization.WATER,
+                    ("may_destroy_self", {"prompt": "Destroy this to draw 2 cards?",
+                                          "then": [_draw(2)]})),),
+                "Mana Drive 4 (water): you may destroy this. If you do, draw 2 cards."),
     ),
     # ── Deck 1 ──
     "Astral_Reef": (
@@ -423,7 +661,8 @@ ENDLESS_MODES = {
 
 def _mode_tables():
     return {"ater": ATER_MODES, "triple_three": TRIPLE_THREE_MODES, "petency": PETENCY_MODES,
-            "endless": ENDLESS_MODES}
+            "endless": ENDLESS_MODES, "perfect_water": PERFECT_WATER_MODES,
+            "wave_go": WAVE_GO_MODES, "basara": BASARA_MODES}
 
 
 MODE_TABLES = _mode_tables()
@@ -455,6 +694,8 @@ ELEMENTS_ONLY_PLAYED_FROM_HAND = frozenset({"Million_Vejita,_Tyrant_T"})
 HAND_AT_OPPONENT_TURN_END = {
     "Perfect_Petency": {"kind": "creatures_put", "count": 3, "ability": HAND_TURN_END_KEY},
     "Gaiash_Kaiser,_the_Meteor": {"kind": "opponent_played_free", "ability": HAND_TURN_END_KEY},
+    "The_ZERO,_Black_Speed": {"kind": "opponent_put_free_creature",
+                              "ability": HAND_TURN_END_KEY},
 }
 
 # ── Ways to summon ────────────────────────────────────────────────────────
@@ -474,6 +715,8 @@ GRAVEYARD_SUMMON_DISCOUNT = {"Abyssbell_=_Jashin_Emperor": 2}
 _G_NEO_BASES = frozenset({Civilization.LIGHT, Civilization.WATER, Civilization.DARKNESS})
 NEO_EVOLUTION = {
     "Felix_Misery": {"civilizations": frozenset({Civilization.DARKNESS}), "discount": 2},
+    "Redzone_Z,_Passionate_Heresy": {"civilizations": frozenset({
+        Civilization.DARKNESS, Civilization.FIRE, Civilization.NATURE}), "discount": 0},
     "Saga_In_Zenaku": {"civilizations": _G_NEO_BASES, "discount": 0},
     "Endless_Justice_Romanov_Bible": {"civilizations": _G_NEO_BASES, "discount": 0},
 }
@@ -551,6 +794,12 @@ TWINPACT_SPELLS = {
     "Kuuzen,_Sinister_General_of_Thunderbolt_/_Dark_Life": (2, _DARK_NATURE),
     "Kernel,_Blue_Stagnation_Dragon_Elemental_/_Silent_Jealousy": (
         2, frozenset({Civilization.DARKNESS})),
+    "Cyber_K_Wozurek_/_Wozurek's_Inquisition": (2, frozenset({Civilization.DARKNESS})),
+    "George_Barbstein_/_Ghost_Touch": (2, frozenset({Civilization.DARKNESS})),
+    "Dorbro,_Final_Forbidden_Gamma_/_Bone_Dance_Charger": (
+        3, frozenset({Civilization.DARKNESS})),
+    "Final_Forbidden_Redtron,_D2V3_/_Forbidden_Hand": (9, frozenset({Civilization.FIRE})),
+    "The_Red,_Lightning_Sonic_/_Hyperspatial_Kill_Hole": (3, frozenset({Civilization.FIRE})),
 }
 
 # Optional "instead" abilities. "scope" is "self", or "own" for any of your
@@ -562,6 +811,8 @@ LEAVE_REPLACEMENTS = {
     "Million_Vejita,_Tyrant_T": {"kind": "mana", "count": 3, "scope": "own"},
     "Jablood,_Wicked_Dragon": {"kind": "shuffle_grave", "count": 4, "scope": "own", "race": "Abyss"},
     "T_Anago": {"kind": "saver", "scope": "own", "civilization": Civilization.WATER},
+    # Compulsory: during the opponent's turn, they draw 5 instead and it gets +5000
+    "Takonchu,_Space": {"kind": "opponent_draws", "count": 5, "power": 5000, "scope": "self"},
 }
 LOSS_REPLACEMENTS = {"CRYMAX_Jaouga": 3}
 # Eternal Omega: "When this creature would leave, return it to your hand instead."
@@ -579,7 +830,99 @@ EXTRA_KEYWORDS = {
     "Kuuzen,_Sinister_General_of_Thunderbolt_/_Dark_Life": (
         Keyword.MACH_FIGHTER, Keyword.SLAYER, Keyword.DOUBLE_BREAKER, Keyword.LAST_BURST),
     "Brachiodrange": (),
+    "Cyber_K_Wozurek_/_Wozurek's_Inquisition": (Keyword.DOUBLE_BREAKER,),
+    "Team_Tech's_Wave_Go!": (Keyword.SHIELD_TRIGGER,),
+    "Adamski,_S-Rank_Space": (Keyword.CANNOT_BE_BLOCKED,),
+    "Dorbro,_Final_Forbidden_Gamma_/_Bone_Dance_Charger": (
+        Keyword.BLOCKER, Keyword.SHIELD_TRIGGER),
+    "The_Red,_Lightning_Sonic_/_Hyperspatial_Kill_Hole": (Keyword.SPEED_ATTACKER,),
+    "Redzone_Z,_Passionate_Heresy": (Keyword.DOUBLE_BREAKER,),
+    "Redzone_Formula,_Overlordless_Invasion": (Keyword.DOUBLE_BREAKER,),
 }
+# Keywords the stored card data gives a card that only has them on a condition
+REMOVED_KEYWORDS = {
+    "Perfect_Water": (Keyword.SHIELD_TRIGGER,),
+    "TS-10,_Shell": (Keyword.BLOCKER,),
+    "Hyperspatial_Basara_Hole": (Keyword.SHIELD_TRIGGER,),
+}
+# Shield Trigger while its owner's graveyard holds this many spells
+SPELL_COUNT_SHIELD_TRIGGER = {"Perfect_Water": 4}
+# Twinpact cards whose Shield Trigger belongs to the spell side only
+SPELL_SIDE_SHIELD_TRIGGER = frozenset({
+    "George_Barbstein_/_Ghost_Touch", "Final_Forbidden_Redtron,_D2V3_/_Forbidden_Hand"})
+# Shield Trigger while its owner has a Command of one of these civilizations
+COMMAND_SHIELD_TRIGGER = {
+    "Hyperspatial_Basara_Hole": frozenset({Civilization.DARKNESS, Civilization.FIRE})}
+# Charger: the spell goes to the mana zone instead of the graveyard
+CHARGER_SPELL_SIDES = frozenset({"Dorbro,_Final_Forbidden_Gamma_/_Bone_Dance_Charger"})
+# Keywords a card has while its Mana Drive is met: (mana cards, civilization, keywords)
+MANA_DRIVE_KEYWORDS = {"TS-10,_Shell": (3, Civilization.WATER, (Keyword.BLOCKER,))}
+# "Each of your <civilization> creatures gets the <race> race"
+RACE_GRANTS = {"Takonchu,_Space": (Civilization.WATER, "Magic Command")}
+# Invasion: when your attacking creature matches, this may be put onto it from these zones
+def _invasion(civilizations, *zones, **extra):
+    return {"race": "Command", "civilizations": frozenset(civilizations), "zones": zones, **extra}
+
+
+INVASION = {
+    "Adamski,_S-Rank_Space": _invasion({Civilization.WATER}, "hand", "battle_zone"),
+    "Blackzone,_Forbidden_Lightning_Sonic": _invasion(
+        {Civilization.DARKNESS, Civilization.FIRE}, "hand", "graveyard", "battle_zone"),
+    "Redzone_X,_Forbidden_Lightning_Sonic": _invasion(
+        {Civilization.DARKNESS, Civilization.FIRE}, "hand", "graveyard", "battle_zone"),
+    "Deadzone,_S-Rank_Zombie": _invasion({Civilization.DARKNESS}, "hand", "graveyard"),
+    "Redzone_Formula,_Overlordless_Invasion": _invasion({Civilization.FIRE}, "hand"),
+    # Parallel Invasion: from the Hyperspatial Zone, onto a costlier non-Psychic Command
+    "Redzone_X,_Temporal_Forbidden": _invasion(
+        {Civilization.DARKNESS}, "hyperspatial", min_cost=5, non_psychic=True),
+}
+# Evolution cards that must go on a creature of one of these civilizations
+EVOLUTION_BASE_CIVILIZATIONS = {
+    "Adamski,_S-Rank_Space": frozenset({Civilization.WATER}),
+    "Blackzone,_Forbidden_Lightning_Sonic": _FIRE_DARK,
+    "Redzone_X,_Forbidden_Lightning_Sonic": _FIRE_DARK,
+    "Deadzone,_S-Rank_Zombie": frozenset({Civilization.DARKNESS}),
+    "Redzone_Formula,_Overlordless_Invasion": frozenset({Civilization.FIRE}),
+    "Redzone_X,_Temporal_Forbidden": frozenset({Civilization.DARKNESS}),
+}
+# Dedede Danger Dash: when your creature attacks, pay this to play the card from hand
+DANGER_DASH = {"Redzone_Z,_Passionate_Heresy": (4, Civilization.FIRE)}
+# While summoning, you may discard a card to pay this much less
+DISCARD_SUMMON_DISCOUNT = {"Final_Forbidden_Redtron,_D2V3_/_Forbidden_Hand": 2}
+# May be summoned from the graveyard while its owner has a Field
+SUMMON_FROM_GRAVEYARD_WITH_FIELD = frozenset({"Dorhakaba,_Final_Forbidden_Delta"})
+# While this attacks, the opponent can't use Guard Strike
+NO_GUARD_STRIKE_WHILE_ATTACKING = frozenset({"Redzone_Formula,_Overlordless_Invasion"})
+# After it first attacks each turn: untap it and destroy its top card
+UNTAPS_AFTER_FIRST_ATTACK = frozenset({"Redzone_Formula,_Overlordless_Invasion"})
+# During your turn, if you have another fire Command, creatures your opponent would
+# put go to the graveyard instead
+OPPONENT_CREATURES_TO_GRAVEYARD_ON_YOUR_TURN = frozenset({"Redzone_Z,_Passionate_Heresy"})
+# Opponents can't choose these with creature abilities or spells costing this or less
+UNCHOOSABLE_BY_COST = {"Black_X,_Temporal_Impulse": 5}
+# Protects its controller's creatures whose names contain the word: (word, most cost)
+NAMED_UNCHOOSABLE_BY_COST = {"Dokindam_BLACK,_Awakened_Black_End": ("Forbidden", 5)}
+# The other side of each Psychic Creature that can turn over (core/psychic_faces.py)
+PSYCHIC_BACK_FACES = {
+    "Redzone_X,_Temporal_Forbidden": ("Redzone_Basara,_Final_Awakened", {
+        "name": "Redzone Basara, Final Awakened", "cost": 12, "power": 15000,
+        "civilizations": frozenset({Civilization.DARKNESS}),
+        "races": frozenset({"Sonic Command", "Invader", "Initials X"}),
+        "keywords": frozenset({Keyword.TRIPLE_BREAKER})}),
+    "Black_X,_Temporal_Impulse": ("Dokindam_BLACK,_Awakened_Black_End", {
+        "name": "Dokindam BLACK, Awakened Black End", "cost": 99, "power": 99999,
+        "civilizations": _FIRE_DARK,
+        "races": frozenset({"Forbidden Sonic Command", "Initials X"}),
+        "keywords": frozenset({Keyword.BLOCKER, Keyword.TRIPLE_BREAKER})}),
+    "STARSCREAM_-ALT_MODE-": ("STARSCREAM_-BOT_MODE-", {
+        "name": "STARSCREAM -BOT MODE-", "cost": 6, "power": 6000,
+        "civilizations": _FIRE_DARK,
+        "races": frozenset({"Sonic Command", "Alien"}),
+        "keywords": frozenset({Keyword.DOUBLE_BREAKER})}),
+}
+# "Whenever this would break a shield, the opponent puts N cards from their deck into
+# their graveyard instead"
+BREAKS_TO_MILL = {"Adamski,_S-Rank_Space": 2}
 # "Whenever this would break a shield, your opponent puts it into their graveyard instead"
 BREAKS_TO_GRAVEYARD = frozenset({"Bolmeteus_Sapphire_Dragon"})
 

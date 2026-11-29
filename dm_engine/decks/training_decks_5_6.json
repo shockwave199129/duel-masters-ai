@@ -1,0 +1,54 @@
+{
+  "players": [
+    {
+      "name": "Deck 5",
+      "owner": "Player 0",
+      "main": {
+        "Upheaval": 1,
+        "Adamski,_S-Rank_Space": 3,
+        "Jenny,_the_Dismantling_Puppet": 3,
+        "Cyber_K_Wozurek_/_Wozurek's_Inquisition": 3,
+        "Takonchu,_Space": 4,
+        "George_Barbstein_/_Ghost_Touch": 4,
+        "Brain_Touch": 4,
+        "Team_Tech's_Wave_Go!": 4,
+        "Exhaust_Two_Four": 4,
+        "Perfect_Water": 4,
+        "Way_Wave": 4,
+        "Fakepital": 2
+      },
+      "ultra_gr": {
+        "TE-10,_Salvage": 2,
+        "CX-20,_Energy": 2,
+        "Hei-Nishiki,_Cut": 2,
+        "TS-10,_Shell": 2,
+        "Poktamatama": 2,
+        "Southern_A": 2
+      }
+    },
+    {
+      "name": "Deck 6",
+      "owner": "Player 1",
+      "main": {
+        "Blackzone,_Forbidden_Lightning_Sonic": 3,
+        "Deadzone,_S-Rank_Zombie": 2,
+        "Dorbro,_Final_Forbidden_Gamma_/_Bone_Dance_Charger": 4,
+        "Dorhakaba,_Final_Forbidden_Delta": 4,
+        "Evil_Heat,_Screaming_Demon_Dragon": 2,
+        "Final_Forbidden_Redtron,_D2V3_/_Forbidden_Hand": 4,
+        "Hyperspatial_Basara_Hole": 3,
+        "Redzone_Formula,_Overlordless_Invasion": 4,
+        "Redzone_X,_Forbidden_Lightning_Sonic": 3,
+        "Redzone_Z,_Passionate_Heresy": 1,
+        "The_Black_V,_Roaring_Sound": 4,
+        "The_Red,_Lightning_Sonic_/_Hyperspatial_Kill_Hole": 4,
+        "The_ZERO,_Black_Speed": 2
+      },
+      "hyperspatial": {
+        "Black_X,_Temporal_Impulse": 3,
+        "Redzone_X,_Temporal_Forbidden": 3,
+        "STARSCREAM_-ALT_MODE-": 2
+      }
+    }
+  ]
+}

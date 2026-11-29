@@ -53,6 +53,8 @@ class PlayerState:
     mana_debts:      list = field(default_factory=list)   # (amount, civilization) due next turn
     graveyard_seen:  frozenset = frozenset()   # uids at the last check
     graveyard_left_this_turn: bool = False
+    shields_seen:    frozenset = frozenset()   # shield uids at the last check
+    free_creature_this_turn: bool = False      # a creature was put without paying
     loss_pending:    bool = False   # choosing whether to replace losing the game
     ran_out_of_cards: bool = False   # the deck was empty, even briefly (rule 104.2b)
     graveyard:       list[GraveyardCard]  = field(default_factory=list)
@@ -253,6 +255,8 @@ class PlayerState:
         for mana in self.mana_zone:
             mana.untap()
         for creature in self.battle_zone:
+            if creature.seals:
+                continue  # ignored: neither tapped nor untapped (rule 116.2a)
             if creature.temp_flags.pop("silent_skill_skip_untap", False):
                 continue
             if creature.definition.slug in DOES_NOT_UNTAP and not creature.temp_flags.get("abilities_ignored"):

@@ -418,7 +418,8 @@ class Creature:
 
     def has_keyword(self, kw: Keyword) -> bool:
         # Ignored abilities hide printed keywords, not ones another card grants
-        printed = self.definition.has_keyword(kw) and not self.temp_flags.get("abilities_ignored")
+        printed = (self.definition.has_keyword(kw)
+                   and not self.temp_flags.get("abilities_ignored") and not self.seals)
         return bool(printed or self.temp_flags.get(kw.value, False)
                     or kw.value in self.temp_flags.get("granted_keywords", ()))
 

@@ -9,10 +9,14 @@ from __future__ import annotations
 
 from core.card_scripts import (
     DESTROYS_UNSUMMONED, ELEMENTS_ONLY_PLAYED_FROM_HAND, FREE_PLAY_KEY,
-    HAND_AT_OPPONENT_TURN_END, OPPONENT_RACES_TO_GRAVEYARD, UNSUMMONED_TO_MANA,
+    HAND_AT_OPPONENT_TURN_END, OPPONENT_CREATURES_TO_GRAVEYARD_ON_YOUR_TURN,
+    OPPONENT_RACES_TO_GRAVEYARD, UNSUMMONED_TO_MANA,
 )
-from core.continuous_rules import controls, has_race, is_creature_now, queue_ability, sources_of
-from core.enums import CardSubtype
+from core.continuous_rules import (
+    controls, creature_has_race, has_abilities, has_race, is_creature_now, queue_ability,
+    sources_of,
+)
+from core.enums import CardSubtype, Civilization
 from core.state import GameState
 
 
@@ -37,12 +41,47 @@ def entry_redirect(state: GameState, player: int, definition, *, summoned: bool)
         if (controls(state, 1 - player, {slug})
                 and any(has_race(definition, race) for race in races)):
             return "graveyard"
+    if _replaced_on_their_turn(state, 1 - player):
+        return "graveyard"
     if not summoned and any(
         shield.is_face_up and shield.definition.slug in UNSUMMONED_TO_MANA
         for shield in state.players[1 - player].shield_zone
     ):
         return "mana_zone"
     return None
+
+
+def _replaced_on_their_turn(state: GameState, holder: int) -> bool:
+    """"During your turn, with another fire Command, creatures they would put go to the
+    graveyard instead"."""
+    if state.active_player != holder:
+        return False
+    mine = state.players[holder].battle_zone
+    return any(
+        source.definition.slug in OPPONENT_CREATURES_TO_GRAVEYARD_ON_YOUR_TURN
+        and has_abilities(source)
+        and any(other.uid != source.uid and not other.seals
+                and Civilization.FIRE in other.definition.civilizations
+                and creature_has_race(state, other, "Command") for other in mine)
+        for source in mine)
+
+
+def offer_seal_removal(state: GameState, player: int, command) -> None:
+    """
+    Rule 116.4a: when a Command enters, its owner puts one seal into the graveyard
+    from a card with a seal that shares a civilization with it.
+    """
+    if not creature_has_race(state, command, "Command"):
+        return
+    civilizations = command.definition.civilizations
+    if not any(c.seals and c.definition.civilizations & civilizations
+               for c in state.players[player].battle_zone):
+        return
+    from engine.shield_break_window import rules_trigger
+
+    trigger = rules_trigger("remove_seal", command.uid, command.id, player)
+    trigger.trigger_data["civilizations"] = civilizations
+    state.effect_stack.add_immediate([trigger])
 
 
 def after_enter(
@@ -60,6 +99,9 @@ def after_enter(
         creature.temp_flags["from_graveyard_turn"] = state.turn_number
     if creature.definition.is_creature():
         p_state.creatures_put_this_turn += 1
+        if not paid:
+            p_state.free_creature_this_turn = True
+    offer_seal_removal(state, player, creature)
     if not paid:
         free_play(state, player)
     # "During your opponent's turn, when they put a creature other than by
@@ -94,6 +136,8 @@ def offer_from_hand_at_turn_end(state: GameState, turn_player: int) -> None:
             continue
         if condition["kind"] == "creatures_put":
             met = sum(p.creatures_put_this_turn for p in state.players) >= condition["count"]
+        elif condition["kind"] == "opponent_put_free_creature":
+            met = state.players[turn_player].free_creature_this_turn
         else:  # the turn player played something for free, and you lack this creature
             met = state.players[turn_player].played_free_this_turn and not any(
                 c.definition.slug == card.definition.slug for c in state.players[waiting].battle_zone

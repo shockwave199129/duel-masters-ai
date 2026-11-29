@@ -201,7 +201,9 @@ def _deck_memory_features(state: GameState, perspective: int) -> list[float]:
     }
     # Look through the whole unseen pool. Searching the deck alone would drop a
     # card whose copies are all in face-down shields, which reveals them.
-    unseen = [*player.deck, *(shield.definition for shield in player.shield_zone)]
+    unseen = [*player.deck, *(shield.definition for shield in player.shield_zone),
+              *(seal for each in state.players for creature in each.battle_zone
+                if creature.owner == perspective for seal in creature.seals)]
     for card in player.deck_composition:
         if card not in definitions:
             found = next((d for d in unseen if d.id == card), None)

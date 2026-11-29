@@ -49,6 +49,15 @@ def resolve_battle(state: GameState) -> GameState:
         if len(s.effect_stack.pending_triggers) > waiting:
             return s
 
+    decide_battle(s, attacker, ctx.attacker_player, defender, defender_player)
+    s.turn_info.phase = Phase.END_OF_ATTACK
+    return check_state_based_actions(s)
+
+
+def decide_battle(s: GameState, attacker, attacker_player: int, defender, defender_player: int):
+    """Compare two battling creatures and mark the loser or losers (rule 115)."""
+    from engine.trigger_registry import fire_trigger
+
     attacker_always_wins = _wins_battles(attacker)
     defender_always_wins = _wins_battles(defender)
     attacker_power = attacker.compute_power(s)
@@ -99,7 +108,7 @@ def resolve_battle(state: GameState) -> GameState:
         fire_trigger(s, TriggerEvent.ON_WIN_BATTLE, {
             "source_uid": attacker.uid,
             "source_card_id": attacker.id,
-            "controller": ctx.attacker_player,
+            "controller": attacker_player,
             "opponent_uid": defender.uid,
         }, attacker.uid)
     
@@ -110,9 +119,6 @@ def resolve_battle(state: GameState) -> GameState:
             "controller": defender_player,
             "opponent_uid": attacker.uid,
         }, defender.uid)
-
-    s.turn_info.phase = Phase.END_OF_ATTACK
-    return check_state_based_actions(s)
 
 
 def _wins_battles(creature) -> bool:

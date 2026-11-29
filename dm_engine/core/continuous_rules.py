@@ -8,11 +8,13 @@ from __future__ import annotations
 
 from core.card_scripts import (
     CHOICE_PROTECTION, CIVIL_COUNT_SHIELD_TRIGGER, CREATURE_ONLY_WITH_DARKNESS, GRANTS,
-    GRAVEYARD_CREATURES_RUSH,
+    GRAVEYARD_CREATURES_RUSH, MANA_DRIVE_KEYWORDS, RACE_GRANTS, SPELL_COUNT_SHIELD_TRIGGER,
+    SPELL_SIDE_SHIELD_TRIGGER, COMMAND_SHIELD_TRIGGER, NAMED_UNCHOOSABLE_BY_COST,
+    TWINPACT_SPELLS, UNCHOOSABLE_BY_COST,
     NAMES_TO_IGNORE, NEW_CREATURES_CANT_ATTACK_YOU, OPPONENT_CANT_CAST,
     WEAKER_CANT_ATTACK_YOU,
 )
-from core.enums import CardType, Civilization, Keyword
+from core.enums import CardType, Civilization, EffectType, Keyword
 from core.state import PendingTrigger
 
 IGNORED_FLAG = "abilities_ignored"
@@ -23,6 +25,25 @@ NAMED_FLAG = "ignored_name"
 def has_race(definition, word: str) -> bool:
     """Does one of the card's races include this word or phrase (rule 203.2)?"""
     return any(f" {word} " in f" {race} " for race in definition.races)
+
+
+def creature_has_race(state, creature, word: str) -> bool:
+    """A printed race, or one another card is giving this creature."""
+    if has_race(creature.definition, word):
+        return True
+    for source in state.players[creature.controller].battle_zone:
+        grant = RACE_GRANTS.get(source.definition.slug)
+        if (grant and has_abilities(source) and not source.is_ignored
+                and grant[0] in creature.definition.civilizations
+                and f" {word} " in f" {grant[1]} "):
+            return True
+    return False
+
+
+def mana_drive_met(state, player: int, count: int, civilization) -> bool:
+    """"Mana Drive N": N or more mana cards, one or more of them of the civilization."""
+    mana = state.players[player].mana_zone
+    return len(mana) >= count and any(civilization in m.civilizations for m in mana)
 
 
 def ignored_names(state) -> set[str]:
@@ -68,6 +89,12 @@ def sync_granted_keywords(state) -> None:
                 for target in targets:
                     if race is None or has_race(target.definition, race):
                         granted_to.setdefault(target.uid, set()).update(k.value for k in keywords)
+    for index, player in enumerate(state.players):
+        for creature in player.battle_zone:
+            drive = MANA_DRIVE_KEYWORDS.get(creature.definition.slug)
+            if drive and has_abilities(creature) and mana_drive_met(
+                    state, index, drive[0], drive[1]):
+                granted_to.setdefault(creature.uid, set()).update(k.value for k in drive[2])
     for player in state.players:
         for creature in player.battle_zone:
             words = granted_to.get(creature.uid, set())
@@ -80,9 +107,18 @@ def sync_granted_keywords(state) -> None:
 
 
 def shield_has_trigger(state, player: int, definition) -> bool:
-    """Shield Trigger, printed or gained through Civil Count."""
-    if definition.has_shield_trigger():
+    """Shield Trigger, printed, gained on a condition, or on a Twinpact spell side."""
+    if definition.has_shield_trigger() or definition.slug in SPELL_SIDE_SHIELD_TRIGGER:
         return True
+    wanted = COMMAND_SHIELD_TRIGGER.get(definition.slug)
+    if wanted is not None:
+        return any(
+            not c.seals and wanted & c.definition.civilizations
+            and creature_has_race(state, c, "Command")
+            for c in state.players[player].battle_zone)
+    spells = SPELL_COUNT_SHIELD_TRIGGER.get(definition.slug)
+    if spells is not None:
+        return sum(c.definition.is_spell() for c in state.players[player].graveyard) >= spells
     needed = CIVIL_COUNT_SHIELD_TRIGGER.get(definition.slug)
     if needed is None:
         return False
@@ -91,11 +127,43 @@ def shield_has_trigger(state, player: int, definition) -> bool:
 
 
 def has_abilities(creature) -> bool:
-    return not creature.temp_flags.get(IGNORED_FLAG, False)
+    # A creature with a seal is ignored: none of its abilities work (rule 116.2a)
+    return not creature.temp_flags.get(IGNORED_FLAG, False) and not creature.seals
+
+
+def source_cost(state, trigger) -> int | None:
+    """The cost of the card whose ability or spell is choosing, if it can be found."""
+    uid = str(trigger.source_uid).split(":")[0]
+    is_spell = trigger.effect is not None and trigger.effect.effect_type == EffectType.SPELL
+    if is_spell:
+        for player in state.players:
+            for card in player.resolving:
+                if card.uid.split(":")[0] == uid:
+                    side = TWINPACT_SPELLS.get(card.definition.slug)
+                    return side[0] if side else card.definition.cost
+    found = state.find_creature_anywhere(uid)
+    return found[1].definition.cost if found else None
+
+
+def can_be_chosen_by_source(state, creature, chooser: int, cost: int | None) -> bool:
+    """"Your opponent can't choose this with abilities or spells costing N or less"."""
+    if chooser == creature.controller or cost is None:
+        return True
+    limit = UNCHOOSABLE_BY_COST.get(creature.definition.slug)
+    if limit is not None and has_abilities(creature) and cost <= limit:
+        return False
+    for guard in state.players[creature.controller].battle_zone:
+        named = NAMED_UNCHOOSABLE_BY_COST.get(guard.definition.slug)
+        if named and has_abilities(guard) and named[0] in creature.definition.name \
+                and cost <= named[1]:
+            return False
+    return True
 
 
 def can_be_chosen(state, creature, chooser: int) -> bool:
     """May this player choose this creature? Attacking and blocking are not choosing."""
+    if creature.seals:
+        return False  # ignored: it cannot be chosen (rule 116.2a)
     race = CHOICE_PROTECTION.get(creature.definition.slug)
     if race is None or chooser == creature.controller or not has_abilities(creature):
         return True

@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Optional
 
 from core.enums import ManaUsage, CardSubtype, CardType, Keyword
+from core.psychic_faces import front_face
 from core.card_scripts import EX_LIFE_SHIELD_LEFT_KEY
 from core.continuous_rules import has_abilities, queue_ability, sources_of
 from core.state import GameState, PendingTrigger
@@ -395,7 +396,7 @@ def leave_battle_zone(
     place = place or place_in_zone(state, player, to_zone, reason)
     _fire_leave_battle_zone_triggers(state, creature, player, reason, to_zone)
     if creature.definition.card_subtype in _HYPERSPATIAL_SUBTYPES:
-        move_battle_to_hyperspatial(state, player, creature.uid, reason=reason)
+        move_battle_to_hyperspatial(state, player, creature.uid, reason=reason, place_under=place)
         return
     creature.remove_static_effects(state)
     state.players[player].battle_zone.remove(creature)
@@ -452,6 +453,13 @@ def move_hand_to_graveyard(
         died_on_turn=state.turn_number,
     )
     state.players[player].graveyard.insert(0, graveyard_card)
+    if reason not in ("cast", "s_back"):
+        # "Whenever your opponent discards a card"
+        for watcher in sources_of(state, "opponent_discarded"):
+            if watcher.controller != player:
+                queue_ability(
+                    state, watcher.definition, "opponent_discarded", source_uid=watcher.uid,
+                    controller=watcher.controller, data={})
     if reason not in ("cast", "s_back") and hand_card.definition.is_spell():
         # "Whenever your opponent discards a spell"
         for watcher in sources_of(state, "opponent_discarded_spell"):
@@ -481,6 +489,7 @@ def move_battle_to_hyperspatial(
     creature_uid: str,
     *,
     reason: str = "returned",
+    place_under=None,
 ) -> Creature:
     """
     Return a Psychic or Dragheart creature from the Battle Zone to its owner's
@@ -501,7 +510,9 @@ def move_battle_to_hyperspatial(
 
     creature.remove_static_effects(state)
     state.players[player].battle_zone.remove(creature)
-    release_attached_cards(state, player, creature, reason=reason)
+    # Cards underneath go where the creature was going (rule 316.3)
+    release_attached_cards(state, player, creature, reason=reason, place_under=place_under)
+    creature.definition = front_face(creature.definition)
 
     # Reset in-play state before returning to hyperspatial
     creature.is_tapped = False

@@ -10,12 +10,15 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Optional
 
-from core.card_scripts import SUPER_SHIELD_TRIGGER_KEY, TWINPACT_SPELLS, scripted_effects
+from core.card_scripts import (
+    CHARGER_SPELL_SIDES, SPELL_SIDE_SHIELD_TRIGGER, SUPER_SHIELD_TRIGGER_KEY, TWINPACT_SPELLS,
+    scripted_effects,
+)
 from core.continuous_rules import queue_ability
 from core.enums import CardType, EffectType, TriggerEvent
 from core.state import PendingTrigger
 from core.state import GameState, ShieldBreakWindow
-from core.zones import GraveyardCard, ResolvingCard, ShieldCard
+from core.zones import GraveyardCard, ManaCard, ResolvingCard, ShieldCard
 from engine.zone_mover import move_standby_shield_to_hand
 
 
@@ -99,14 +102,25 @@ def _build_pending_resolutions(state: GameState) -> None:
         win.pending_resolutions.append(("s_back", hand_uid, shield_uid))
 
 
-def close_window_if_done(state: GameState) -> None:
+def close_window_if_done(state: GameState, *, nothing_left: bool = False) -> None:
+    """
+    Close the window once everything declared is done. ``nothing_left`` means no
+    declared response can be offered any more.
+    """
     win = state.effect_stack.shield_break_window
     if win is None or win.phase != "resolve":
         return
+    hand = state.players[win.defending_player].hand
     for kind, primary, secondary in win.pending_resolutions:
         key = f"{kind}:{primary}:{secondary}"
-        if key not in win.resolved_keys:
-            return
+        if key in win.resolved_keys:
+            continue
+        # A declared card that has since left the hand can no longer be used
+        # (rule 101.3), so the step does not wait for it
+        if (nothing_left and kind in ("s_trigger", "s_back")
+                and not any(c.uid == primary for c in hand)):
+            continue
+        return
     state.effect_stack.shield_break_window = win.parent
     state.effect_stack.shield_trigger_queue.clear()
     if win.parent is not None:
@@ -129,6 +143,9 @@ def queue_spell_effects(
     from engine.entry_rules import free_play
 
     p_state = state.players[player]
+    if (definition.slug in CHARGER_SPELL_SIDES and definition.is_spell()
+            and destination == "graveyard"):
+        destination = "mana_zone"  # Charger
     p_state.spells_cast_this_turn += 1
     if not paid:
         free_play(state, player)
@@ -137,6 +154,8 @@ def queue_spell_effects(
         "source_card_id": definition.id,
         "controller": player,
         "zone": "graveyard",
+        # Which spell of this player's turn this is, for "the first spell each turn"
+        "spell_number": p_state.spells_cast_this_turn,
     }, card_uid)
 
     effects = [
@@ -179,7 +198,13 @@ def finish_spell(state: GameState, player: int, card_uid: str) -> None:
     p_state.resolving.remove(card)
     if card.owner is not None:
         p_state = state.players[card.owner]
-    if card.destination == "deck_bottom":
+    if card.destination == "stays":
+        return  # cast from a card that stays where it is, such as by Smash Burst
+    if card.destination == "mana_zone":
+        p_state.mana_zone.append(ManaCard(
+            definition=card.definition, uid=card.uid,
+            is_tapped=len(card.definition.civilizations) > 1))
+    elif card.destination == "deck_bottom":
         p_state.deck.append(card.definition)
     else:
         p_state.graveyard.insert(0, GraveyardCard(
@@ -222,6 +247,11 @@ def execute_free_from_hand(
         raise ValueError(f"Card {card_uid} not found in hand for free execution")
 
     definition = hand_card.definition
+    if reason == "shield_trigger" and definition.slug in SPELL_SIDE_SHIELD_TRIGGER:
+        state.players[player].hand.remove(hand_card)
+        queue_spell_effects(state, player, card_uid, spell_side(definition),
+                            card_definition=definition)
+        return
     # Super Shield Trigger: the extra ability needs this to have been the last shield
     super_ready = reason == "shield_trigger" and not state.players[player].shield_zone
     if definition.is_spell():

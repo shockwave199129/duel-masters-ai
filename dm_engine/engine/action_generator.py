@@ -44,7 +44,8 @@ import itertools
 import re
 from typing import Optional
 
-from core.continuous_rules import spells_locked
+from core.card_scripts import NO_GUARD_STRIKE_WHILE_ATTACKING
+from core.continuous_rules import has_abilities, spells_locked
 from core.enums import (
     Phase, ActionType, Civilization, Keyword,
     CardType, CardSubtype, ManaUsage, EffectAction, EffectType,
@@ -114,7 +115,14 @@ def get_legal_actions(state: GameState, db=None) -> list[Action]:
     See _actions_for_state for the phase rules. Spells are removed here while a
     card stops the player casting them.
     """
-    return [a for a in _actions_for_state(state, db) if not _casts_locked_spell(state, a)]
+    actions = [a for a in _actions_for_state(state, db) if not _casts_locked_spell(state, a)]
+    ctx = state.attack_context
+    if ctx is not None:
+        found = state.find_creature_anywhere(ctx.attacker_uid)
+        if (found and found[1].definition.slug in NO_GUARD_STRIKE_WHILE_ATTACKING
+                and has_abilities(found[1])):
+            actions = [a for a in actions if a.action_type != ActionType.USE_G_STRIKE]
+    return actions
 
 
 def _actions_for_state(state: GameState, db=None) -> list[Action]:

@@ -6,8 +6,13 @@ from __future__ import annotations
 
 from core.zones import HandCard
 from core.actions import Action, actions_equal
-from core.card_scripts import COUNTERATTACK, OPPONENT_HAND_REVEALED
-from core.continuous_rules import controls
+from core.card_scripts import (
+    COUNTERATTACK, DANGER_DASH, DISCARD_SUMMON_DISCOUNT, INVASION, OPPONENT_HAND_REVEALED,
+)
+from core.continuous_rules import controls, has_abilities, queue_ability
+from engine.card_script_runner import invasion_matches
+from engine.turn.action_gen import _get_mana_combinations
+from engine.shield_break_window import rules_trigger
 from core.enums import ActionType, CardSubtype, EffectType, Keyword, Phase
 from core.state import AttackContext, GameState, PendingTrigger
 from engine.trigger_resolver import resolve_pending_triggers
@@ -168,7 +173,7 @@ def _apply_action(state: GameState, action: Action, db=None, validate: bool = Tr
             return check_state_based_actions(s)
         if step == "finish_shield_resolution" and win is not None:
             from engine.shield_break_window import close_window_if_done
-            close_window_if_done(s)
+            close_window_if_done(s, nothing_left=True)
             return check_state_based_actions(s)
         if step == "shield_to_hand" and s.effect_stack.shield_trigger_queue:
             shield_player, shield = s.effect_stack.shield_trigger_queue[0]
@@ -191,6 +196,9 @@ def _apply_action(state: GameState, action: Action, db=None, validate: bool = Tr
         s.record_action(action_type, action.player, action.card_id)
 
     elif action_type == ActionType.SUMMON_CREATURE:
+        offered_discard = action.get_extra().get("discard_to_summon")
+        if offered_discard:
+            move_hand_to_graveyard(s, action.player, offered_discard, reason="discarded")
         for uid in action.get_extra().get("sasagale", ()):
             move_battle_to_graveyard(s, action.player, uid, reason="effect")
         offered = action.get_extra().get("fushigiverse")
@@ -540,6 +548,13 @@ def _declare_attack(state: GameState, action: Action) -> None:
         "target_uid": action.target_uid,
     }, attacker.uid)
 
+    offer_invasions(state, action.player, attacker)
+    if action.action_type == ActionType.ATTACK_CREATURE:
+        attacked = state.find_creature_anywhere(action.target_uid or "")
+        if attacked and has_abilities(attacked[1]):
+            queue_ability(state, attacked[1].definition, "attacked",
+                          source_uid=attacked[1].uid, controller=attacked[0], data={})
+
     target_type = "player" if action.action_type == ActionType.ATTACK_PLAYER else "creature"
     state.attack_context = AttackContext(
         attacker_uid=attacker.uid,
@@ -549,6 +564,32 @@ def _declare_attack(state: GameState, action: Action) -> None:
     )
     state.turn_info.phase = Phase.ATTACK_DECLARE
     state.record_action(action.action_type, action.player, action.card_id, action.target_uid)
+
+
+def offer_invasions(state: GameState, player: int, attacker) -> None:
+    """
+    Each card whose Invasion matches the attacking creature may be put onto it, and a
+    Danger Dash card may be paid for. The attacker is checked now, as it attacks.
+    """
+    p_state = state.players[player]
+    for held in p_state.hand:
+        dash = DANGER_DASH.get(held.definition.slug)
+        if dash and _get_mana_combinations(p_state.mana_zone, dash[0], frozenset({dash[1]})):
+            state.effect_stack.add_trigger(
+                rules_trigger("danger_dash", held.uid, held.definition.id, player))
+    zones = {"hand": p_state.hand, "battle_zone": p_state.battle_zone,
+             "graveyard": p_state.graveyard, "hyperspatial": p_state.hyperspatial_zone}
+    for slug_zone, zone in zones.items():
+        for card in list(zone):
+            rule = INVASION.get(card.definition.slug)
+            if (rule is None or slug_zone not in rule["zones"] or card.uid == attacker.uid
+                    or not invasion_matches(state, rule, attacker)):
+                continue
+            if slug_zone == "battle_zone" and (card.is_ignored or not has_abilities(card)):
+                continue
+            trigger = rules_trigger("invade", card.uid, card.definition.id, player)
+            trigger.trigger_data.update(attacker=attacker.uid, zone=slug_zone)
+            state.effect_stack.add_trigger(trigger)
 
 
 def _declare_block(state: GameState, action: Action) -> None:

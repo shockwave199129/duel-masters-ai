@@ -23,7 +23,7 @@ from typing import Any, Optional
 import psycopg2
 import psycopg2.extras
 
-from core.card_scripts import EXTRA_KEYWORDS, scripted_effects
+from core.card_scripts import EXTRA_KEYWORDS, REMOVED_KEYWORDS, scripted_effects
 from core.enums import (
     Civilization, CardType, CardSubtype, Keyword,
     EffectType, TriggerEvent, EffectAction, Zone,
@@ -505,8 +505,9 @@ class CardDatabase:
                     card_subtype=csubtype,
                     civilizations=frozenset(civs_by_card.get(cid, [])),
                     races=frozenset(races_by_card.get(cid, [])),
-                    keywords=frozenset(keywords_by_card.get(cid, []))
-                    | frozenset(EXTRA_KEYWORDS.get(row["slug"] or "", ())),
+                    keywords=(frozenset(keywords_by_card.get(cid, []))
+                              | frozenset(EXTRA_KEYWORDS.get(row["slug"] or "", ())))
+                    - frozenset(REMOVED_KEYWORDS.get(row["slug"] or "", ())),
                     # Hand-written abilities replace the parsed ones
                     effects=(
                         scripted

@@ -50,6 +50,7 @@ from core.card_scripts import (
     ABYSS_RUSH_GRANTS, BIG_SUMMON_DISCOUNT, GRAVEYARD_SELF_DISCOUNT, GRAVEYARD_SUMMON_DISCOUNT,
     ATTACK_CHANCE, COUNTERATTACK, FUSHIGIVERSE, HYPER_MODE, NEO_EVOLUTION, RECYCLE, SASAGALE,
     TWINPACT_SPELLS, SUMMON_FROM_GRAVEYARD, SUMMON_FROM_MANA, SUMMON_FROM_MANA_GRANTS,
+    DISCARD_SUMMON_DISCOUNT, SUMMON_FROM_GRAVEYARD_WITH_FIELD,
 )
 from core.continuous_rules import (
     count_of, granted, has_abilities, has_graveyard_rush, is_creature_now, may_attack_player,
@@ -341,12 +342,15 @@ def _special_summon_actions(player: int, state: GameState) -> list[Action]:
     # From hand, only the evolution form is extra
     for held in p_state.hand:
         actions.extend(_summon_actions(player, state, held.uid, held.definition, evolve=True))
+    actions.extend(_discard_discount_actions(player, state))
 
     rush_races = granted(state, player, ABYSS_RUSH_GRANTS)
     for dead in p_state.graveyard:
         defn = dead.definition
         ways = []
-        if defn.slug in SUMMON_FROM_GRAVEYARD:
+        if defn.slug in SUMMON_FROM_GRAVEYARD or (
+                defn.slug in SUMMON_FROM_GRAVEYARD_WITH_FIELD
+                and any(c.definition.card_type == CardType.FIELD for c in p_state.battle_zone)):
             ways.append(False)
         if any(race in own for race in rush_races for own in defn.races):
             ways.append(True)
@@ -382,6 +386,32 @@ def _special_summon_actions(player: int, state: GameState) -> list[Action]:
         if defn.slug in FUSHIGIVERSE and may_enter(
                 state, player, from_hand=False, played=True, definition=defn):
             actions.extend(_fushigiverse_actions(player, state, dead.uid, defn))
+    return actions
+
+
+def _discard_discount_actions(player: int, state: GameState) -> list[Action]:
+    """Summons made cheaper by discarding another card while summoning."""
+    p_state = state.players[player]
+    actions: list[Action] = []
+    for held in p_state.hand:
+        defn = held.definition
+        reduction = DISCARD_SUMMON_DISCOUNT.get(defn.slug)
+        if reduction is None or not may_enter(
+                state, player, from_hand=True, played=True, definition=defn):
+            continue
+        if not state.global_effects.can_summon_creature(
+                player, defn.civilizations, card_type=defn.card_type.value,
+                card_subtype=defn.card_subtype.value):
+            continue
+        cost = max(1, _compute_effective_cost(defn, state, player) - reduction)
+        combos = _get_mana_combinations(p_state.mana_zone, cost, defn.civilizations)
+        for other in p_state.hand:
+            if other.uid == held.uid:
+                continue
+            for combo in combos:
+                actions.append(replace(
+                    summon_creature(player, held.uid, defn.id, combo),
+                    extra=(("discard_to_summon", other.uid),)))
     return actions
 
 

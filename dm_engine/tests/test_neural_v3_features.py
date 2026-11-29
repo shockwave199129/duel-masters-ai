@@ -97,6 +97,21 @@ check(
     == encode_observation_v3(_state_with_own_unseen([filler], [single]), 0),
 )
 
+
+
+def _state_with_own_seal(in_deck, sealed_card):
+    state = _state_with_own_unseen([in_deck], [])
+    state.players[0].battle_zone[0].seals = [sealed_card]
+    return state
+
+
+# A seal is a face-down card from the deck, so it is unseen too
+check(
+    "Which unseen card is under a seal does not change v3 features",
+    encode_observation_v3(_state_with_own_seal(single, filler), 0)
+    == encode_observation_v3(_state_with_own_seal(filler, single), 0),
+)
+
 action = pass_action(0, "attack")
 action_features = encode_action_v3(action, state=state_a, db=None)
 check("Action v3 vector size matches constant", len(action_features) == ACTION_VECTOR_SIZE_V3)
